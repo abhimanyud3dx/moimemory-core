@@ -6,7 +6,7 @@ import { makePat, registerClient, issueCode, exchangeCode, sha256B64url } from '
 import { handleMcp } from '../lib/mcp.js';
 import { protectedResource, authorizationServer } from '../lib/oauth.js';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const root = join(dirname(fileURLToPath(import.meta.url)), 'fixture');
 let pat;
 before(() => {
   process.env.MOI_LOCAL_DIR = root;

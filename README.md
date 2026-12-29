@@ -9,7 +9,7 @@ Zero dependencies, Node >= 20, Vercel serverless functions.
 
 ## Deploy (Vercel) — minimum config: 2 env vars
 1. Vercel → Add New Project → import `abhimanyud3dx/moimemory-core`,
-   set **Root Directory = `gateway`**. Framework preset: Other.
+   set **Root Directory = `.`** (repo root is the gateway). Framework preset: Other.
 2. Environment variables (Production) — only these two:
    - `MOI_GITHUB_TOKEN` — NEW fine-grained GitHub token, repository
      access = **moimemory only**, Contents: **Read and write**
@@ -52,7 +52,7 @@ npm test
 
 ## Security notes
 - Only `visibility: all-ais` (or unset) files are served.
-- `gateway/` code itself is excluded from memory reads.
+- Gateway code itself is excluded from memory reads.
 - PATs are stored only as SHA-256 hashes; revoke by removing the hash.
 - OAuth tokens are HMAC-signed, access 1h / refresh 30d, PKCE S256.
 - save_memory is append-only inbox + secret scrubber; curation is human.
@@ -79,7 +79,7 @@ GitHub App (replaces per-tenant PATs), team members/roles.
 Named, expiring state (`stocks/TSM/bands`, TTL required) paired with
 git context. Setup:
 1. Supabase (new project recommended) -> SQL Editor -> run
-   `gateway/supabase/moi_entries.sql` (tables + history trigger + RLS,
+   `supabase/moi_entries.sql` (tables + history trigger + RLS,
    service-role only).
 2. Vercel env (Production): `MOI_SUPABASE_URL` (project URL) and
    `MOI_SUPABASE_SERVICE_ROLE_KEY` (Project Settings -> API ->
