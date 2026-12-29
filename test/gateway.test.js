@@ -672,3 +672,105 @@ test('associative scan fires related concepts', async () => {
   assert.ok(out.fired_concepts.length > 0);
   assert.ok(out.results.length > 0);
 });
+
+test('member PAT auth + scope-filtered tools/list', async () => {
+  const { sha256Hex } = await import('../lib/auth.js');
+  const { _setRegistryFetchForTests, _resetRegistryCache } = await import('../lib/registry.js');
+  process.env.MOI_SUPABASE_URL = 'https://hosted.supabase.co';
+  process.env.MOI_SUPABASE_SERVICE_ROLE_KEY = 'hosted-key';
+  const memberPat = 'moi_' + 'c'.repeat(48);
+  const memberHash = sha256Hex(memberPat);
+  _setRegistryFetchForTests(async (url) => {
+    const j = (o, st = 200) => new Response(JSON.stringify(o), { status: st });
+    if (url.includes(`pat_hash=eq.${memberHash}`))
+      return j([{ workspace_id: 'acme', github_login: 'bob', role: 'reader', pat_hash: memberHash }]);
+    if (url.includes('moi_workspaces'))
+      return j([{ id: 'acme', display_name: 'Acme', github_owner: 'alice', github_repo: 'moimemory-acme' }]);
+    return j([]);
+  });
+  _resetRegistryCache();
+  try {
+    const listRes = await rpc('tools/list', {}, memberPat);
+    assert.equal(listRes.status, 200);
+    const listJson = await listRes.json();
+    const names = listJson.result.tools.map((t) => t.name);
+    assert.ok(names.includes('search_memory'));
+    assert.ok(!names.includes('save_memory'), 'reader PAT should not see write tools');
+    assert.ok(!names.includes('invite_member'), 'reader PAT should not see admin tools');
+  } finally {
+    _setRegistryFetchForTests(null);
+    _resetRegistryCache();
+    delete process.env.MOI_SUPABASE_URL;
+    delete process.env.MOI_SUPABASE_SERVICE_ROLE_KEY;
+  }
+});
+
+test('graph isolation + clickable cue scan', async () => {
+  const { graphPage } = await import('../lib/graph.js');
+  const { signedToken } = await import('../lib/auth.js');
+  const prevOwner = process.env.MOI_OWNER_SECRET;
+  process.env.MOI_OWNER_SECRET = 'test-owner-secret';
+  try {
+    const unknownSession = signedToken({ type: 'session', login: 'stranger', exp: Date.now() + 60_000 });
+    const res = await graphPage(new Request('https://brain.example.com/graph', {
+      headers: { cookie: `moi_session=${encodeURIComponent(unknownSession)}` },
+    }));
+    const html = await res.text();
+    assert.match(html, /No workspace found/);
+
+    const ownerSession = signedToken({ type: 'session', login: 'ram', exp: Date.now() + 60_000 });
+    const scanRes = await graphPage(new Request('https://brain.example.com/graph?cue=cashctrl', {
+      headers: { cookie: `moi_session=${encodeURIComponent(ownerSession)}` },
+    }));
+    const scanJson = await scanRes.json();
+    assert.equal(scanJson.cue, 'cashctrl');
+    assert.ok(Array.isArray(scanJson.results));
+  } finally {
+    if (prevOwner === undefined) delete process.env.MOI_OWNER_SECRET;
+    else process.env.MOI_OWNER_SECRET = prevOwner;
+  }
+});
+
+test('conflict detection, token-overlap supersession, structured sync_memory batch, and project get_context', async () => {
+  const { duplicateCandidates } = await import('../lib/mcp.js');
+  const { searchMemory } = await import('../lib/search.js');
+  const files = [{
+    path: 'memory/topics/budget.md',
+    body: '- [2026-01-01T00:00:00Z] (high, via claude) Project budget approved at 5000 dollars for Q1\n' +
+          '- [2026-01-05T00:00:00Z] (high, via claude) Q1 project budget revised to 8000 dollars supersedes: "approved project budget 5000 dollars"\n',
+  }];
+  const conflicts = duplicateCandidates(files, 'Project budget approved at 9000 dollars for Q1');
+  assert.ok(conflicts.some((c) => c.conflict === true));
+
+  const searched = searchMemory(files, 'budget dollars');
+  assert.equal(searched[0].correction, true);
+  assert.ok(searched.some((r) => r.outdated === true));
+
+  const { mkdtemp, readFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'moi-batch-'));
+  const prev = process.env.MOI_LOCAL_DIR;
+  process.env.MOI_LOCAL_DIR = dir;
+  try {
+    const syncOut = await call('sync_memory', {
+      source_ai: 'claude',
+      project: 'cashctrl',
+      facts: [
+        { fact: 'CashCtrl uses dark theme.', kind: 'preference' },
+        { fact: 'Use INR currency by default.', kind: 'decision', supersedes: 'USD default' },
+      ],
+    });
+    assert.equal(syncOut.synced, 2);
+    assert.equal(syncOut.paths.length, 1);
+    const savedText = await readFile(join(dir, 'memory/topics/cashctrl.md'), 'utf8');
+    assert.match(savedText, /kind: preference/);
+    assert.match(savedText, /supersedes: "USD default"/);
+  } finally {
+    process.env.MOI_LOCAL_DIR = prev;
+  }
+
+  const ctx = await call('get_context', { project: 'cashctrl' });
+  assert.match(ctx.project, /Black \+ Gold/);
+});
+
