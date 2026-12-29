@@ -1,0 +1,16 @@
+{
+  "name": "moimemory-gateway",
+  "version": "0.5.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP gateway serving the MoiMemory git Markdown library to AI tools",
+  "scripts": {
+    "dev": "node server.js",
+    "test": "node --test test/*.test.js",
+    "make-pat": "node scripts/make-pat.js",
+    "make-tenant": "node scripts/make-tenant.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
